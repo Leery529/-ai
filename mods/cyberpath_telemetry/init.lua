@@ -22,7 +22,9 @@ local config = {
     lidar_height = 0.8,      -- m, ray origin above agent position
     lidar_start_car = 2.6,   -- m, start rays outside the own car body
     lidar_start_foot = 0.4,
-    lidar_groups = { "Static", "Vehicle" }, -- UNVERIFIED: collision group names
+    -- VERIFIED (source: https://raw.githubusercontent.com/WolvenKit/cet-examples/main/ai-components/TargetingHelper.lua):
+    -- valid groups there: Dynamic, Vehicle, Static, Water, Terrain, PlayerBlocker (trees/barriers).
+    lidar_groups = { "Static", "Vehicle" },
     show_window = true,
 }
 
@@ -100,43 +102,72 @@ local function getPlayer()
 end
 
 local function getVehicle(player)
-    -- Game.GetMountedVehicle(player) is a CET-exposed global game function.
+    -- VERIFIED: Game.GetMountedVehicle(player) used the same way in a CET mod
+    -- (source: https://raw.githubusercontent.com/koryboc/CP2077-TPPCamToolkit/master/ThirdPersonVehicleCameraTool/init.lua).
     return try("GetMountedVehicle", function() return Game.GetMountedVehicle(player) end)
 end
 
 local function vehicleInfo(veh)
     local info = {}
+    -- VERIFIED: entEntity:GetWorldPosition()/GetWorldForward() -> Vector4 (source:
+    -- https://raw.githubusercontent.com/In-Question/MOD_Development_Reference/main/Definitions/Game_Definitions/classes/entEntity.lua)
     info.pos = try("veh.pos", function() return v3(veh:GetWorldPosition()) end)
     info.fwd = try("veh.fwd", function() return v3(veh:GetWorldForward()) end)
-    -- UNVERIFIED: unit assumed m/s and signed (negative when reversing). Python can
-    -- cross-check with "vel" (finite differences).
+    -- VERIFIED exists, returns Float = vehicle blackboard SpeedValue
+    -- (source: https://raw.githubusercontent.com/CDPR-Modding-Documentation/Cyberpunk-Scripts/main/scripts/core/gameplay/vehicles.script).
+    -- Signed: game scripts wrap it in AbsF() (e.g. vehicleTransition.script in the same repo);
+    -- the HUD converts it via a "vehicle_ui" curve, so it is a raw physical value.
+    -- UNVERIFIED: unit m/s (only a third-party mod log claims m/s). Python cross-checks with "vel".
     info.speed = try("veh.speed", function() return veh:GetCurrentSpeed() end)
+    -- VERIFIED: vehicleBaseObject:GetRecordID() -> TweakDBID
+    -- (source: https://raw.githubusercontent.com/In-Question/MOD_Development_Reference/main/Definitions/Game_Definitions/classes/vehicleBaseObject.lua);
+    -- TDBID.ToStringDEBUG(e:GetRecordID()) used the same way in a CET mod
+    -- (source: github.com/dariulone/cyberpunk-vr-port mods/cet/CyberpunkVRPort_VRIK/init.lua).
     info.record = try("veh.record", function() return TDBID.ToStringDEBUG(veh:GetRecordID()) end) or ""
-    -- UNVERIFIED: display name localisation
-    info.name = try("veh.name", function() return Game.GetLocalizedTextByKey(veh:GetDisplayName()) end) or ""
+    -- FIXED: gameObject:GetDisplayName() returns a String, not a CName/LocKey
+    -- (source: https://raw.githubusercontent.com/In-Question/MOD_Development_Reference/main/Definitions/Game_Definitions/classes/gameObject.lua),
+    -- so it is used directly instead of Game.GetLocalizedTextByKey(...).
+    info.name = try("veh.name", function() return tostring(veh:GetDisplayName() or "") end) or ""
     return info
 end
 
 -- Tracked map pin / quest objective position (best effort).
 local function trackedMappin(player)
     if state.manual_goal then return state.manual_goal end
-    -- UNVERIFIED: custom map waypoint ("Set waypoint" on the map) via the mappin system.
+    -- FIXED: MappinSystem has no GetCustomMappinPosition (not in the native class dump:
+    -- https://raw.githubusercontent.com/In-Question/MOD_Development_Reference/main/Definitions/Game_Definitions/classes/gamemappinsMappinSystem.lua).
+    -- Player waypoint as read by the EasyTrainers CET mod
+    -- (https://raw.githubusercontent.com/Avi6481/EasyTrainers/main/Features/Teleports/Markers.lua).
+    -- UNVERIFIED: GetManuallyTrackedMappinID / GetMappin are not in the native dump, so they
+    -- probably need the Codeware mod; without it this pcall just fails and we fall through.
     local p = try("mappin.custom", function()
         local ms = Game.GetMappinSystem()
-        local pos = ms:GetCustomMappinPosition() -- UNVERIFIED method name
+        local pin = ms:GetMappin(ms:GetManuallyTrackedMappinID())
+        if not pin or not pin:IsPlayerTracked() then return nil end
+        local pos = pin:GetWorldPosition()
         if pos and (pos.x ~= 0 or pos.y ~= 0) then return v3(pos) end
         return nil
     end)
     if p then return p end
-    -- UNVERIFIED: tracked quest objective -> its mappin position.
+    -- FIXED/VERIFIED: tracked quest objective -> GetQuestMappinPositionsByObjective(objectiveHash)
+    -- returns (Bool, Vector3[]) (source: gamemappinsMappinSystem.lua dump above); same pattern
+    -- GetTrackedEntry -> GetEntryHash -> ByObjective in Markers.lua (EasyTrainers, URL above).
+    -- GetQuestMappinPosition expects a *mappin* hash, not the journal entry hash. Nearest wins.
     p = try("mappin.quest", function()
         local jm = Game.GetJournalManager()
         local entry = jm:GetTrackedEntry()
         if not entry then return nil end
         local ms = Game.GetMappinSystem()
-        local hash = jm:GetEntryHash(entry)                       -- UNVERIFIED
-        local ok, pos = ms:GetQuestMappinPosition(hash)            -- UNVERIFIED (out-param style)
-        if ok and pos then return v3(pos) end
+        local hash = jm:GetEntryHash(entry)
+        local ok, positions = ms:GetQuestMappinPositionsByObjective(hash)
+        if not ok or type(positions) ~= "table" then return nil end
+        local pp = state.last_pos
+        local best, bestd = nil, math.huge
+        for _, q in ipairs(positions) do
+            local d = pp and ((q.x - pp[1]) ^ 2 + (q.y - pp[2]) ^ 2) or 0
+            if d < bestd then best, bestd = q, d end
+        end
+        if best then return v3(best) end
         return nil
     end)
     return p
@@ -156,8 +187,10 @@ local function lidar(origin, fwd, range, start)
         local to = Vector4.new(origin[1] + dx * range, origin[2] + dy * range, oz, 1.0)
         local best = range
         for _, group in ipairs(config.lidar_groups) do
-            -- UNVERIFIED signature: SyncRaycastByCollisionGroup(from, to, CName, staticOnly, dynamicOnly)
-            -- returns (success, TraceResult) with TraceResult.position.
+            -- VERIFIED: SyncRaycastByCollisionGroup(start, end, collisionGroup (CName|string),
+            -- staticOnly, dynamicOnly) -> (Bool, physicsTraceResult) with .position
+            -- (sources: https://raw.githubusercontent.com/WolvenKit/cet-examples/main/ai-components/TargetingHelper.lua,
+            -- In-Question/MOD_Development_Reference classes/gameSpatialQueriesSystem.lua).
             local ok, hit, res = pcall(function()
                 return sqs:SyncRaycastByCollisionGroup(from, to, CName.new(group), false, false)
             end)
@@ -216,6 +249,8 @@ local function sample(dt_since)
     return d
 end
 
+-- VERIFIED: CET sandbox io.open(path, mode) resolves relative paths inside the mod's own dir
+-- and allows write modes (source: https://raw.githubusercontent.com/maximegmd/CyberEngineTweaks/master/src/scripting/LuaSandbox.cpp).
 local function writeFile(name, mode, text)
     local f = io.open(name, mode)
     if not f then err("io.open", name); return false end
@@ -226,6 +261,8 @@ local function writeFile(name, mode, text)
 end
 
 -- ---------------------------------------------------------------- events
+-- VERIFIED event names onInit/onShutdown/onUpdate/onDraw/onOverlayOpen/onOverlayClose
+-- (source: https://raw.githubusercontent.com/maximegmd/CyberEngineTweaks/master/src/scripting/ScriptContext.cpp).
 registerForEvent("onInit", function()
     state.status = "ready"
     print("[cyberpath_telemetry] loaded, writing telemetry.json at " .. config.hz .. " Hz")

@@ -94,14 +94,20 @@ Spielfenster in den Vordergrund holen.
 In `init.lua` sind unsichere Aufrufe mit `-- UNVERIFIED:` markiert und in `pcall` gekapselt
 (Fehler erscheinen im Overlay):
 
-* `Game.GetMountedVehicle(player)`, `GetWorldPosition/GetWorldForward` – sehr wahrscheinlich korrekt.
-* `vehicle:GetCurrentSpeed()` – Einheit (m/s?) und Vorzeichen beim Rückwärtsfahren prüfen;
-  zur Kontrolle schreibt der Mod zusätzlich `vel` (Positionsdifferenz).
-* Raycast `SpatialQueriesSystem:SyncRaycastByCollisionGroup(from, to, CName, …)` – Signatur,
-  Rückgabewerte und Kollisionsgruppen-Namen (`Static`, `Vehicle`). Liefert er nichts, ist
-  das Lidar immer „frei“ (= max. Reichweite); in Python wird dann trotzdem gefahren.
-* Kartenmarker (`GetCustomMappinPosition`, Journal-Quest-Mappin) – Methodennamen unsicher;
-  Fallback ist das manuelle Ziel.
+* Inzwischen anhand von Quellen geprüft (`-- VERIFIED (source: …)` in `init.lua`):
+  `Game.GetMountedVehicle(player)`, `GetWorldPosition/GetWorldForward`, `GetRecordID` +
+  `TDBID.ToStringDEBUG`, die Event-Namen (`onInit`, `onUpdate`, `onDraw`, `onOverlayOpen/Close`,
+  `onShutdown`), `io.open` im Mod-Ordner, sowie der Raycast
+  `SyncRaycastByCollisionGroup(from, to, Gruppe, staticOnly, dynamicOnly)` → `(Bool, TraceResult)`
+  mit `.position`; gültige Gruppen u. a. `Static`, `Vehicle`, `Dynamic`, `Terrain`, `Water`,
+  `PlayerBlocker`. Trotzdem noch nie im Spiel gelaufen.
+* Korrigiert: Fahrzeugname nutzt `GetDisplayName()` direkt (liefert schon einen String);
+  Quest-Ziel jetzt über `GetQuestMappinPositionsByObjective(hash)` (nächster Punkt);
+  das erfundene `GetCustomMappinPosition` wurde ersetzt.
+* `vehicle:GetCurrentSpeed()` – existiert, ist vorzeichenbehaftet (Spielskripte nehmen `AbsF`);
+  **Einheit (m/s?) weiterhin unbestätigt** – zur Kontrolle schreibt der Mod zusätzlich `vel`.
+* Selbst gesetzter Karten-Wegpunkt über `GetMappin(GetManuallyTrackedMappinID())` –
+  **unverifiziert**, braucht vermutlich den Mod Codeware; Fallback ist das manuelle Ziel.
 * Annahme Koordinaten: Spiel x = Osten, y = Norden, z = oben (= unsere Welt-Konvention).
 * Lenkrichtung des Pads: Stick nach links (negatives x) = links lenken.
 * Ob die Caliburn-Physik zu den Sim-Parametern (`spec.CALIBURN`) passt – ggf. Profil anpassen.
