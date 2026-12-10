@@ -13,9 +13,9 @@ from cyberpath.game.route import RoadGraphBuilder, RouteTracker, straight_line_r
 from cyberpath.game.telemetry import GameState, TelemetryReader
 
 # Reward (mirrors the simulator's shaping: progress along route, time penalty, goal bonus)
-PROGRESS_SCALE = 0.01   # per meter of route progress
+PROGRESS_SCALE = 0.1    # per meter of route progress (same as cyberpath.sim.env)
 TIME_PENALTY = 0.01     # per step
-GOAL_BONUS = 10.0
+GOAL_BONUS = 20.0       # same as cyberpath.sim.env
 
 
 class CyberpunkEnv(gym.Env):
