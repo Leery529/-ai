@@ -32,16 +32,20 @@ class PurePursuitPolicy:
 
     def __init__(self, profile: str | spec.AgentProfile = "car", lookahead_time: float | None = None,
                  min_lookahead: float | None = None, lat_accel: float | None = None,
-                 brake_frac: float = 0.6, speed_cap: float = 0.97):
+                 brake_frac: float = 0.6, speed_cap: float = 0.97,
+                 unknown_corner_radius: float | None = None):
         self.profile = spec.PROFILES[profile] if isinstance(profile, str) else profile
         p = self.profile
         self.is_car = p.mode == "car"
-        self.lookahead_time = lookahead_time if lookahead_time is not None else (0.6 if self.is_car else 0.5)
+        self.lookahead_time = lookahead_time if lookahead_time is not None else (1.0 if self.is_car else 0.5)
         self.min_lookahead = min_lookahead if min_lookahead is not None else (
-            max(8.0, 0.8 * p.waypoint_spacing) if self.is_car else 1.5)
+            max(8.0, 1.0 * p.waypoint_spacing) if self.is_car else 1.5)
         self.lat_accel = lat_accel if lat_accel is not None else 0.8 * p.lat_accel_limit
         self.brake = brake_frac * p.max_brake
         self.v_max = speed_cap * p.max_speed
+        # angenommener Radius einer unsichtbaren Kurve hinter dem Sichthorizont
+        self.unknown_corner_radius = unknown_corner_radius if unknown_corner_radius is not None else (
+            0.7 * p.waypoint_spacing)
 
     # --- SB3-artige API -------------------------------------------------
     def predict(self, obs, state=None, episode_start=None, deterministic: bool = True):
@@ -72,6 +76,13 @@ class PurePursuitPolicy:
                 v_corner = np.sqrt(self.lat_accel / k)
                 # aus Distanz s[i] noch auf v_corner herunterbremsen koennen
                 v_t = min(v_t, np.sqrt(v_corner ** 2 + 2.0 * self.brake * max(s[i] - 0.5 * seg[i - 1], 0.0)))
+        # Sichthorizont: hinter dem letzten sichtbaren Wegpunkt koennte eine scharfe
+        # Kurve (~90 Grad) kommen -> dort noch auf deren Kurvengeschwindigkeit bremsen koennen.
+        rem_route = max(float(obs[spec.IDX_GOAL]), 0.0) * spec.GOAL_SCALE
+        s_end = float(np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1))) if len(pts) >= 2 else 0.0
+        if rem_route > s_end + 0.5 * p.waypoint_spacing:
+            v_unknown = np.sqrt(self.lat_accel * self.unknown_corner_radius)
+            v_t = min(v_t, np.sqrt(v_unknown ** 2 + 2.0 * self.brake * s_end))
         # Hindernis direkt voraus (nur Strahl 0, Seitenstrahlen treffen sonst Strassenraender)
         d_front = max(float(obs[spec.IDX_LIDAR][0]), 0.0) * p.lidar_range
         if d_front < 0.98 * p.lidar_range:
@@ -81,7 +92,7 @@ class PurePursuitPolicy:
         rem = max(float(obs[spec.IDX_GOAL]), 0.0) * spec.GOAL_SCALE
         v_goal_end = 0.3 * p.max_speed
         v_t = min(v_t, np.sqrt(v_goal_end ** 2 + 2.0 * self.brake * rem))
-        return float(max(v_t, 0.15 * p.max_speed if self.is_car else 0.3 * p.max_speed))
+        return float(max(v_t, 0.05 * p.max_speed if self.is_car else 0.3 * p.max_speed))
 
     def _act(self, obs: np.ndarray) -> np.ndarray:
         p = self.profile
@@ -109,7 +120,12 @@ class PurePursuitPolicy:
         v_t = self.target_speed(obs)
         if not self.is_car:
             v_t *= max(np.cos(alpha), 0.2)              # erst drehen, dann laufen
-        accel = (v_t - v) / (0.25 * p.max_accel)
+        if self.is_car:
+            # P-Regler + Vorsteuerung gegen Luft-/Rollwiderstand (Sim-Naeherung)
+            ff = ((max(v, 0.0) / p.max_speed) ** 2 * p.max_accel + 0.3) / p.max_accel
+            accel = ff + (v_t - v) / (0.25 * p.max_accel)
+        else:
+            accel = v_t / p.max_speed                  # zu Fuss: accel = gewuenschtes Lauftempo
         return np.clip(np.array([steer, accel], dtype=np.float32), -1.0, 1.0)
 
 

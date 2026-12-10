@@ -64,7 +64,10 @@ class DummyCyberpathEnv(gym.Env):
         p = self.profile
         a = np.clip(np.asarray(action, dtype=np.float64).reshape(2), -1, 1)
         steer, acc = a
-        if acc >= 0:
+        if p.mode == "foot":  # zu Fuss: accel = Ziel-Lauftempo
+            target = acc * (p.max_speed if acc >= 0 else p.max_reverse)
+            self.v += float(np.clip(target - self.v, -p.max_brake * self.dt, p.max_accel * self.dt))
+        elif acc >= 0:
             self.v += acc * p.max_accel * self.dt
         else:
             self.v += acc * p.max_brake * self.dt
