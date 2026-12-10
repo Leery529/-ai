@@ -108,3 +108,17 @@ def test_ppo_short_run_and_roundtrip(tmp_path):
           env_fn=_env_fn, subproc=False, eval_freq=10**9, eval_episodes=1, verbose=0, n_steps=256,
           batch_size=128, n_epochs=1)
     assert (tmp_path / "ppo2" / "policy.zip").exists()
+
+
+def test_real_sim_smoke():
+    """Gegen den echten Simulator, falls vorhanden (sonst skip)."""
+    pytest.importorskip("cyberpath.sim")
+    from cyberpath.train.envs import make_env
+    try:
+        env = make_env("car", 0)
+    except Exception as e:  # Simulator noch im Bau
+        pytest.skip(f"cyberpath.sim nicht nutzbar: {e}")
+    env.close()
+    res = evaluate(PurePursuitPolicy("car"), lambda s: make_env("car", s, 400), episodes=2, seed=0)
+    assert EXPECTED_KEYS <= set(res)
+    assert res["mean_progress"] > 0.05

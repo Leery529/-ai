@@ -33,7 +33,8 @@ class PurePursuitPolicy:
     def __init__(self, profile: str | spec.AgentProfile = "car", lookahead_time: float | None = None,
                  min_lookahead: float | None = None, lat_accel: float | None = None,
                  brake_frac: float = 0.6, speed_cap: float = 0.97,
-                 unknown_corner_radius: float | None = None):
+                 unknown_corner_radius: float | None = None, avoid_gain: float | None = None,
+                 avoid_dist: float | None = None):
         self.profile = spec.PROFILES[profile] if isinstance(profile, str) else profile
         p = self.profile
         self.is_car = p.mode == "car"
@@ -43,6 +44,8 @@ class PurePursuitPolicy:
         self.lat_accel = lat_accel if lat_accel is not None else 0.8 * p.lat_accel_limit
         self.brake = brake_frac * p.max_brake
         self.v_max = speed_cap * p.max_speed
+        self.avoid_gain = avoid_gain if avoid_gain is not None else (0.3 if self.is_car else 0.0)
+        self.avoid_dist = avoid_dist if avoid_dist is not None else (10.0 if self.is_car else 1.5)
         # angenommener Radius einer unsichtbaren Kurve hinter dem Sichthorizont
         self.unknown_corner_radius = unknown_corner_radius if unknown_corner_radius is not None else (
             0.7 * p.waypoint_spacing)
@@ -117,6 +120,13 @@ class PurePursuitPolicy:
                 steer = np.sign(alpha)
         else:
             steer = 2.5 * alpha / p.max_steer           # Drehrate proportional zum Winkelfehler
+        if self.avoid_gain > 0:
+            # Lidar-Abstossung: nahe Waende links (Strahlen 1-3) / rechts (13-15) wegdruecken
+            lid = np.maximum(obs[spec.IDX_LIDAR].astype(np.float64), 0.0) * p.lidar_range
+            d0 = self.avoid_dist
+            push_l = sum(max(0.0, 1.0 - lid[i] / d0) for i in (1, 2, 3))
+            push_r = sum(max(0.0, 1.0 - lid[i] / d0) for i in (13, 14, 15))
+            steer += self.avoid_gain * (push_r - push_l)
         v_t = self.target_speed(obs)
         if not self.is_car:
             v_t *= max(np.cos(alpha), 0.2)              # erst drehen, dann laufen
