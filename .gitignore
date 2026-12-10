@@ -6,3 +6,4 @@ runs/
 *.zip
 recordings/
 *.log
+!models/*.zip
