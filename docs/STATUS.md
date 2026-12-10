@@ -22,6 +22,7 @@ Jeweils 100 Testrouten in neu erzeugten Städten (Seed 1000, im Training nicht g
 | Auto – Baseline (Pure Pursuit) | 95 % | 5 % | 30.8 m/s | 32 s |
 | Auto – BC (80 000 Experten-Schritte, 30 Epochen) | 92 % | 8 % | 30.8 m/s | 32 s |
 | Auto – PPO (BC-Warmstart + 450 000 Schritte) | 95 % | 5 % | 34.5 m/s | 28 s |
+| Zu Fuß – Baseline | 100 % | 0 % | 6.8 m/s | 39 s |
 | Zu Fuß – BC (40 000 Experten-Schritte) | 100 % | 0 % | 6.8 m/s | 39 s |
 
 - **PPO erreicht dieselbe Erfolgsquote wie die Baseline (95 %) und ist dabei etwa 12 %
