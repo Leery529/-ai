@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cyberpath"
+version = "0.1.0"
+description = "KI-Pfadfindung fuer Cyberpunk 2077: erst Auto (Rayfield Caliburn), dann zu Fuss"
+requires-python = ">=3.10"
+dependencies = ["numpy", "gymnasium"]
+
+[project.optional-dependencies]
+train = ["torch", "stable-baselines3"]
+game = ["vgamepad; platform_system == 'Windows'"]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["cyberpath*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
