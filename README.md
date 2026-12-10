@@ -27,6 +27,10 @@ Policy **exakt gleich aus** – derselbe Observation-Vektor, dieselbe Action.
                  └─────────────────────────────┘
 ```
 
+![Simulator: Draufsicht mit Route (gelb) und Auto (rot)](docs/sim_preview.png)
+
+*Simulator-Draufsicht: Straßen, die geplante Route (gelbe Wegpunkte) und das Auto (rot).*
+
 ## Was die Policy sieht und tut
 
 | Teil | Inhalt |

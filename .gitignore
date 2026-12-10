@@ -5,3 +5,4 @@ __pycache__/
 runs/
 *.zip
 recordings/
+*.log
